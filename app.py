@@ -4,29 +4,44 @@ import json
 from flask import Flask, render_template, request, jsonify
 from openai import OpenAI
 from pptx import Presentation
-from pptx.util import Pt
+from pptx.util import Inches, Pt
 from pptx.dml.color import RGBColor
+from pptx.enum.shapes import MSO_SHAPE
+from pptx.enum.text import PP_ALIGN
 
 app = Flask(__name__)
 
-# ใส่ API Key ของ Groq (ขึ้นต้นด้วย gsk_...) แทนที่คำว่า YOUR_GROQ_KEY
 client = OpenAI(
     api_key=os.environ.get("GROQ_API_KEY"),
     base_url="https://api" + chr(46) + "groq" + chr(46) + "com/openai/v1"
 )
-
-    
-    
 MODEL_NAME = "openai/gpt-oss-20b"
-
-
 
 sessions = {}
 
+# ชุดสีระดับมืออาชีพ (พื้นหลัง, สีการ์ด, สีหัวข้อ, สีตัวอักษร, สีตกแต่ง)
 STYLES = {
-    "minimal": {"bg": RGBColor(250, 250, 250), "title": RGBColor(30, 30, 30), "text": RGBColor(80, 80, 80)},
-    "pastel":  {"bg": RGBColor(255, 240, 245), "title": RGBColor(180, 60, 100), "text": RGBColor(90, 70, 80)},
-    "dark":    {"bg": RGBColor(25, 28, 36),    "title": RGBColor(100, 200, 255), "text": RGBColor(220, 220, 230)}
+    "minimal": {
+        "bg": RGBColor(245, 247, 250),
+        "card": RGBColor(255, 255, 255),
+        "title": RGBColor(17, 24, 39),
+        "text": RGBColor(55, 65, 81),
+        "accent": RGBColor(37, 99, 235)
+    },
+    "pastel": {
+        "bg": RGBColor(255, 241, 242),
+        "card": RGBColor(255, 255, 255),
+        "title": RGBColor(159, 18, 57),
+        "text": RGBColor(76, 29, 44),
+        "accent": RGBColor(244, 63, 94)
+    },
+    "dark": {
+        "bg": RGBColor(15, 23, 42),
+        "card": RGBColor(30, 41, 59),
+        "title": RGBColor(248, 250, 252),
+        "text": RGBColor(203, 213, 225),
+        "accent": RGBColor(56, 189, 248)
+    }
 }
 
 def extract_json(text):
@@ -43,7 +58,7 @@ def chat_agent(session_id, user_msg):
     คุณคือแอดมิน AI รับทำสไลด์อัตโนมัติ คุยสุภาพ กระชับ
     1. ถามข้อมูลให้ครบ 2 อย่างคือ: หัวข้อสไลด์ (topic) และ จำนวนหน้า (pages แนะนำ 3-8 หน้า)
     2. เมื่อข้อมูลครบแล้ว ตอบกลับเป็น JSON เท่านั้น ห้ามมีข้อความอื่นปน:
-       {"action": "generate", "topic": "หัวข้อ", "pages": 4}
+       {"action": "generate", "topic": "หัวข้อ", "pages": 5}
     3. หากลูกค้าพิมพ์สั่งแก้ไขเนื้อหา ตอบกลับเป็น JSON เท่านั้น:
        {"action": "edit", "instruction": "สิ่งที่ให้แก้"}
     4. หากข้อมูลยังไม่ครบ ให้ถามลูกค้าตามปกติ
@@ -60,9 +75,14 @@ def generate_content(topic, pages, old_json=None, edit_note=None):
         prompt = f"เนื้อหาเดิม: {json.dumps(old_json, ensure_ascii=False)}\nแก้ไขตามนี้: {edit_note}\nตอบกลับเป็น JSON Object ที่มี key 'slides' เท่านั้น"
     else:
         prompt = f"""
-        สร้างเนื้อหาสไลด์หัวข้อ "{topic}" จำนวน {pages} หน้า
+        สร้างเนื้อหาสไลด์หัวข้อ "{topic}" จำนวน {pages} หน้า (หน้าแรกคือหน้าปก และหน้าถัดไปคือเนื้อหา)
         ตอบเป็น JSON Object ที่มี key 'slides' ข้างในเป็น list ดังนี้เท่านั้น ห้ามอธิบายเพิ่ม:
-        {{"slides": [{{"title": "หัวข้อหน้า 1", "bullets": ["ข้อ 1", "ข้อ 2", "ข้อ 3"]}}]}}
+        {{
+          "slides": [
+            {{"title": "ชื่อเรื่องหลัก", "subtitle": "คำโปรยสั้นๆ สำหรับหน้าปก", "bullets": []}},
+            {{"title": "หัวข้อหน้าที่ 2", "bullets": ["ประเด็นสำคัญข้อ 1", "ประเด็นสำคัญข้อ 2", "ประเด็นสำคัญข้อ 3"]}}
+          ]
+        }}
         """
     res = client.chat.completions.create(
         model=MODEL_NAME,
@@ -73,29 +93,102 @@ def generate_content(topic, pages, old_json=None, edit_note=None):
 
 def create_pptx_file(session_id, slides_data, style_name):
     prs = Presentation()
+    # ตั้งค่าหน้าจอแบบ Widescreen 16:9 (13.333 x 7.5 นิ้ว)
+    prs.slide_width = Inches(13.333)
+    prs.slide_height = Inches(7.5)
+    
     theme = STYLES[style_name]
-    layout = prs.slide_layouts[1]
+    blank_layout = prs.slide_layouts[6] # ใช้หน้าว่างเพื่อจัดวางกราฟิกเองทั้งหมด
+    slides_list = slides_data.get("slides", [])
 
-    for page in slides_data.get("slides", []):
-        slide = prs.slides.add_slide(layout)
+    for idx, page in enumerate(slides_list):
+        slide = prs.slides.add_slide(blank_layout)
+        
+        # 1. สีพื้นหลังหลัก
         bg = slide.background
-        fill = bg.fill
-        fill.solid()
-        fill.fore_color.rgb = theme["bg"]
+        bg.fill.solid()
+        bg.fill.fore_color.rgb = theme["bg"]
 
-        title_shape = slide.shapes.title
-        title_shape.text = page.get("title", "")
-        title_shape.text_frame.paragraphs[0].font.color.rgb = theme["title"]
-        title_shape.text_frame.paragraphs[0].font.bold = True
+        if idx == 0:
+            # ==========================================
+            # ออกแบบหน้าปก (Title Slide) ให้ดูหรูหรา
+            # ==========================================
+            # แถบสีตกแต่งด้านซ้าย
+            bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(0), Inches(0.6), Inches(7.5))
+            bar.fill.solid()
+            bar.fill.fore_color.rgb = theme["accent"]
+            bar.line.fill.background()
 
-        body_shape = slide.shapes.placeholders[1]
-        tf = body_shape.text_frame
-        tf.clear()
-        for idx, b in enumerate(page.get("bullets", [])):
-            p = tf.paragraphs[0] if idx == 0 else tf.add_paragraph()
-            p.text = "• " + b
-            p.font.color.rgb = theme["text"]
-            p.font.size = Pt(20)
+            # กล่องหัวข้อหลักตรงกลาง
+            title_box = slide.shapes.add_textbox(Inches(1.5), Inches(2.2), Inches(10.3), Inches(2.0))
+            tf_title = title_box.text_frame
+            tf_title.word_wrap = True
+            p_title = tf_title.paragraphs[0]
+            p_title.text = page.get("title", "Presentation")
+            p_title.font.size = Pt(46)
+            p_title.font.bold = True
+            p_title.font.color.rgb = theme["title"]
+
+            # เส้นคั่น Accent Line
+            line = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(1.5), Inches(4.3), Inches(2.5), Inches(0.08))
+            line.fill.solid()
+            line.fill.fore_color.rgb = theme["accent"]
+            line.line.fill.background()
+
+            # คำโปรยหน้าปก (Subtitle)
+            sub_box = slide.shapes.add_textbox(Inches(1.5), Inches(4.6), Inches(10.0), Inches(1.2))
+            tf_sub = sub_box.text_frame
+            tf_sub.word_wrap = True
+            p_sub = tf_sub.paragraphs[0]
+            p_sub.text = page.get("subtitle", "จัดทำโดยระบบ AI Slide Studio")
+            p_sub.font.size = Pt(22)
+            p_sub.font.color.rgb = theme["text"]
+
+        else:
+            # ==========================================
+            # ออกแบบหน้าเนื้อหา (Content Slides) แบบมีกรอบการ์ด
+            # ==========================================
+            # แถบสีด้านบนสุด
+            top_bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(0), Inches(13.333), Inches(0.15))
+            top_bar.fill.solid()
+            top_bar.fill.fore_color.rgb = theme["accent"]
+            top_bar.line.fill.background()
+
+            # หัวข้อของหน้านั้น
+            header_box = slide.shapes.add_textbox(Inches(0.8), Inches(0.5), Inches(11.5), Inches(1.0))
+            tf_head = header_box.text_frame
+            tf_head.word_wrap = True
+            p_head = tf_head.paragraphs[0]
+            p_head.text = page.get("title", "")
+            p_head.font.size = Pt(32)
+            p_head.font.bold = True
+            p_head.font.color.rgb = theme["title"]
+
+            # การ์ดสี่เหลี่ยมมุมมนรองรับเนื้อหา
+            card = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(0.8), Inches(1.7), Inches(11.733), Inches(4.9))
+            card.fill.solid()
+            card.fill.fore_color.rgb = theme["card"]
+            card.line.color.rgb = theme["accent"]
+            card.line.width = Pt(1)
+
+            # ข้อความ Bullet Points ข้างในการ์ด
+            body_box = slide.shapes.add_textbox(Inches(1.3), Inches(2.1), Inches(10.7), Inches(4.2))
+            tf_body = body_box.text_frame
+            tf_body.word_wrap = True
+            for b_idx, b in enumerate(page.get("bullets", [])):
+                p = tf_body.paragraphs[0] if b_idx == 0 else tf_body.add_paragraph()
+                p.text = "▸  " + b
+                p.font.size = Pt(22)
+                p.font.color.rgb = theme["text"]
+                p.space_after = Pt(16)
+
+            # ตัวเลขบอกหน้ามุมขวาล่าง
+            num_box = slide.shapes.add_textbox(Inches(11.5), Inches(6.8), Inches(1.2), Inches(0.4))
+            p_num = num_box.text_frame.paragraphs[0]
+            p_num.text = f"{idx + 1} / {len(slides_list)}"
+            p_num.alignment = PP_ALIGN.RIGHT
+            p_num.font.size = Pt(14)
+            p_num.font.color.rgb = theme["text"]
 
     out_dir = f"static/{session_id}"
     os.makedirs(out_dir, exist_ok=True)
@@ -128,7 +221,7 @@ def chat():
                     links[st] = create_pptx_file(sid, slides_json, st)
                     
                 return jsonify({
-                    "reply": "สร้างสไลด์เสร็จทั้ง 3 สไตล์แล้วครับ! กดปุ่มด้านล่างเพื่อโหลดดูแต่ละแบบได้เลย หากอยากแก้ข้อความตรงไหนพิมพ์บอกผมได้ครับ (แก้ฟรี 2 ครั้ง)",
+                    "reply": "สร้างสไลด์ดีไซน์ใหม่ทั้ง 3 สไตล์เสร็จแล้วครับ! กดโหลดดูหน้าปกและการ์ดเนื้อหาด้านล่างได้เลย (สั่งแก้ไขได้ฟรี 2 ครั้งครับ):",
                     "files": links
                 })
                 
@@ -154,4 +247,3 @@ def chat():
         return jsonify({"reply": f"เกิดข้อผิดพลาด: {str(e)}"})
 
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=5000)
