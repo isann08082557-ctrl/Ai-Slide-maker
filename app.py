@@ -11,9 +11,12 @@ app = Flask(__name__)
 
 # ใส่ API Key ของ Groq (ขึ้นต้นด้วย gsk_...) แทนที่คำว่า YOUR_GROQ_KEY
 client = OpenAI(
-    api_key=os.environ.get("GROQ_API_KEY")
+    api_key=os.environ.get("GROQ_API_KEY"),
     base_url="https://api" + chr(46) + "groq" + chr(46) + "com/openai/v1"
 )
+
+    
+    
 MODEL_NAME = "openai/gpt-oss-20b"
 
 
