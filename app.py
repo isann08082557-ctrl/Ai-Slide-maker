@@ -35,20 +35,16 @@ def hex_to_rgb(hex_color, fallback=(30, 30, 30)):
     except:
         return RGBColor(*fallback)
 
-# ==========================================
-# AI ตัวที่ 1: แอดมินถามหัวข้อ, จำนวนหน้า และสไตล์ (เลือกหรือกำหนดเองได้)
-# ==========================================
 def chat_agent(session_id, user_msg):
     state = sessions.setdefault(session_id, {"history": [], "slides_data": None, "edit_count": 0})
     state["history"].append({"role": "user", "content": user_msg})
     
     system_prompt = """
     คุณคือแอดมิน AI รับทำสไลด์มืออาชีพ คุยสุภาพ กระชับ
-    หน้าที่ของคุณ:
     1. ถามข้อมูลลูกค้าให้ครบ 3 อย่าง:
        - หัวข้อสไลด์ (topic)
        - จำนวนหน้า (pages แนะนำ 3-8 หน้า)
-       - แนว/สไตล์ที่ต้องการ (style เช่น สไตล์สวยหรู, สไตล์เป็นระเบียบมินิมอล, สไตล์เท่ๆ ดุดัน หรือให้ลูกค้าพิมพ์กำหนดเองตามใจชอบ)
+       - แนว/สไตล์ที่ต้องการ (style เช่น สไตล์สวยหรู, สไตล์เป็นระเบียบมินิมอล, สไตล์เท่ๆ หรือกำหนดเอง)
     2. เมื่อได้ข้อมูลครบทั้ง 3 อย่างแล้ว ให้ตอบกลับเป็น JSON เท่านั้น ห้ามมีข้อความอื่นปน:
        {"action": "generate", "topic": "หัวข้อ", "pages": 5, "style": "สไตล์ที่ลูกค้าเลือก"}
     3. หากลูกค้าเห็นตัวอย่างแล้วไม่ถูกใจ สั่งแก้เนื้อหาหรือเปลี่ยนสี/สไตล์ ให้ตอบกลับเป็น JSON เท่านั้น:
@@ -62,9 +58,6 @@ def chat_agent(session_id, user_msg):
     state["history"].append({"role": "assistant", "content": reply})
     return reply
 
-# ==========================================
-# AI ตัวที่ 2: คิดเนื้อหา + เลือกชุดสีตามสไตล์ + คิดคำค้นหารูปภาพประกอบ
-# ==========================================
 def generate_slide_plan(topic, pages, style, old_data=None, edit_note=None):
     if old_data and edit_note:
         prompt = f"""
@@ -93,15 +86,11 @@ def generate_slide_plan(topic, pages, style, old_data=None, edit_note=None):
     )
     data = json.loads(res.choices[0].message.content)
     
-    # สร้างลิงก์ภาพประกอบจาก Pollinations AI ให้แต่ละหน้า
     for s in data.get("slides", []):
         q = urllib.parse.quote(s.get("image_prompt", "abstract minimal art") + ", high quality, presentation illustration, no text")
         s["image_url"] = f"https://image" + chr(46) + f"pollinations" + chr(46) + f"ai/prompt/{q}?width=800&height=600&nologo=true"
     return data
 
-# ==========================================
-# สร้างไฟล์ .pptx จริงพร้อมดึงรูปภาพประกอบมาแปะในสไลด์
-# ==========================================
 def build_pptx_with_images(session_id, slide_data):
     prs = Presentation()
     prs.slide_width = Inches(13.333)
@@ -123,7 +112,6 @@ def build_pptx_with_images(session_id, slide_data):
         bg.fill.solid()
         bg.fill.fore_color.rgb = c_bg
 
-        # โหลดภาพประกอบของหน้านั้น
         img_stream = None
         try:
             resp = requests.get(page.get("image_url"), timeout=8)
@@ -133,9 +121,7 @@ def build_pptx_with_images(session_id, slide_data):
             img_stream = None
 
         if idx == 0:
-            # หน้าปก (Title Slide)
             if img_stream:
-                # วางภาพประกอบด้านขวาของหน้าปก
                 slide.shapes.add_picture(img_stream, Inches(7.3), Inches(1.2), width=Inches(5.2), height=Inches(5.1))
             
             bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(0), Inches(0.4), Inches(7.5))
@@ -166,7 +152,6 @@ def build_pptx_with_images(session_id, slide_data):
             p_sub.font.color.rgb = c_text
 
         else:
-            # หน้าเนื้อหา (แบ่งซ้ายเป็นกล่องข้อความ ขวาเป็นภาพประกอบ)
             top_bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(0), Inches(13.333), Inches(0.15))
             top_bar.fill.solid()
             top_bar.fill.fore_color.rgb = c_accent
@@ -181,7 +166,6 @@ def build_pptx_with_images(session_id, slide_data):
             p_head.font.bold = True
             p_head.font.color.rgb = c_title
 
-            # การ์ดเนื้อหาด้านซ้าย
             card_w = Inches(7.2) if img_stream else Inches(11.9)
             card = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(0.7), Inches(1.5), card_w, Inches(5.2))
             card.fill.solid()
@@ -199,7 +183,6 @@ def build_pptx_with_images(session_id, slide_data):
                 p.font.color.rgb = c_text
                 p.space_after = Pt(14)
 
-            # ภาพประกอบด้านขวา
             if img_stream:
                 slide.shapes.add_picture(img_stream, Inches(8.2), Inches(1.5), width=Inches(4.4), height=Inches(5.2))
 
@@ -233,3 +216,17 @@ def chat():
 
         if cmd:
             if cmd.get("action") == "generate":
+                slide_data = generate_slide_plan(cmd["topic"], cmd["pages"], cmd["style"])
+                state["slides_data"] = slide_data
+                file_url = build_pptx_with_images(sid, slide_data)
+                
+                return jsonify({
+                    "reply": "ออกแบบสไลด์พร้อมภาพประกอบเสร็จแล้วครับ! เลื่อนดูตัวอย่างทุกหน้าด้านล่างได้เลย หากไม่ถูกใจตรงไหนพิมพ์สั่งแก้สีหรือข้อความได้ทันทีครับ:",
+                    "preview": slide_data,
+                    "file_url": file_url
+                })
+                
+            elif cmd.get("action") == "edit":
+                if state["edit_count"] >= 3:
+                    return jsonify({"reply": "ขออภัยครับ คุณใช้สิทธิ์แก้ไขฟรีครบ 3 ครั้งแล้ว กดรับไฟล์ด้านล่างได้เลยครับ"})
+                state["edit_count"] += 1
