@@ -225,8 +225,26 @@ def chat():
                     "preview": slide_data,
                     "file_url": file_url
                 })
-                
-            elif cmd.get("action") == "edit":
+                           elif cmd.get("action") == "edit":
                 if state["edit_count"] >= 3:
                     return jsonify({"reply": "ขออภัยครับ คุณใช้สิทธิ์แก้ไขฟรีครบ 3 ครั้งแล้ว กดรับไฟล์ด้านล่างได้เลยครับ"})
                 state["edit_count"] += 1
+                new_data = generate_slide_plan(None, None, None, state["slides_data"], cmd.get("instruction"))
+                state["slides_data"] = new_data
+                file_url = build_pptx_with_images(sid, new_data)
+
+                return jsonify({
+                    "reply": f"ปรับแก้ดีไซน์และเนื้อหาให้ใหม่เรียบร้อยครับ (ครั้งที่ {state['edit_count']}/3) ลองดูตัวอย่างใหม่ด้านล่างได้เลย:",
+                    "preview": new_data,
+                    "file_url": file_url
+                })
+
+        return jsonify({"reply": reply})
+    except Exception as e:
+        print("ERROR:", e)
+        return jsonify({"reply": f"เกิดข้อผิดพลาด: {str(e)}"})
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port)
+ 
