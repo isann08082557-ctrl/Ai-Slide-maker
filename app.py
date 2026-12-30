@@ -225,7 +225,7 @@ def chat():
                     "preview": slide_data,
                     "file_url": file_url
                 })
-                           elif cmd.get("action") == "edit":
+            elif cmd.get("action") == "edit":
                 if state["edit_count"] >= 3:
                     return jsonify({"reply": "ขออภัยครับ คุณใช้สิทธิ์แก้ไขฟรีครบ 3 ครั้งแล้ว กดรับไฟล์ด้านล่างได้เลยครับ"})
                 state["edit_count"] += 1
